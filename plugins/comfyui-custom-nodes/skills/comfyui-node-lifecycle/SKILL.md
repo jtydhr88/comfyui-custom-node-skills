@@ -256,6 +256,8 @@ class SaveMyData(io.ComfyNode):
         return io.NodeOutput()
 ```
 
+With `--force-output-rerun` (v0.49+, meant for multi-tenant servers that delete output files after each job), output nodes run `execute()` again on a cache hit so they rewrite their files; their inputs still come from the cache, and API nodes (`is_api_node=True`) are excluded. Keep output nodes safe to re-run with identical inputs.
+
 ## List Processing
 
 ### Receiving Lists
@@ -281,6 +283,14 @@ io.Image.Output("IMAGE", is_output_list=True)
 # V1
 OUTPUT_IS_LIST = (True,)  # tuple matching RETURN_TYPES
 ```
+
+## Concurrent Workflows (v0.49+)
+
+`--max-concurrent-workflows N` (default 1) lets several prompts be in flight on one event loop. Only one prompt executes nodes at a time; another prompt gets a turn only while every earlier prompt is blocked waiting on async nodes, so interleaving happens at the `await` points of async `execute()` methods. For node authors:
+
+- Do not keep per-prompt state in module globals or class attributes; key it by prompt id. `comfy_execution.utils.get_executing_context()` returns `(prompt_id, node_id, list_index)` for the current node, and the `current_prompt_id` context var is set for the whole prompt, including tasks it spawns.
+- `PromptServer.instance.client_id` / `last_node_id` / `last_prompt_id` follow whichever prompt holds the turn, so after an `await` they may belong to another prompt. Read them before awaiting, or use the execution context.
+- Progress (`api.execution.set_progress`, `ProgressBar`) is routed per prompt automatically.
 
 ## Error Handling
 
@@ -318,7 +328,8 @@ def execute(cls, data):
     return io.NodeOutput(data)
 ```
 
-- Dict payloads that contain `"prompt_id"` get the prompt's `workflow_metadata` (e.g. `workflow_id`) merged in (v0.40+) — include `prompt_id` so clients can route the message to its workflow.
+- Dict payloads that contain `"prompt_id"` get the prompt's `workflow_metadata` (e.g. `workflow_id`) merged in (v0.40+) — include `prompt_id` so clients can route the message to its workflow. Since v0.49 the metadata is stored per prompt id, so only that prompt's metadata is merged.
+- `send_progress_text` (v0.49+): clients that advertise the `supports_progress_text_metadata` feature flag receive the TEXT frame with the current prompt id prepended (4-byte big-endian length + UTF-8 id, then the usual node-id frame); other clients get the old format. The call signature is unchanged.
 
 ## Logging
 

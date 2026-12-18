@@ -72,6 +72,8 @@ from .nodes_datatypes import (
     SkillTest_TypeConvert,
     SkillTest_TensorSafety,
     SkillTest_Histogram,
+    SkillTest_VideoChroma,
+    SkillTest_ModelStateInfo,
 )
 from .nodes_advanced import (
     SkillTest_MatchType,
@@ -97,6 +99,7 @@ from .nodes_lifecycle import (
     SkillTest_ErrorHandling,
     SkillTest_ServerComm,
     SkillTest_FolderPaths,
+    SkillTest_ExecutionContext,
     SkillTest_FullLifecycle,
 )
 
@@ -162,6 +165,8 @@ class SkillTestExtension(ComfyExtension):
             SkillTest_TypeConvert,
             SkillTest_TensorSafety,
             SkillTest_Histogram,
+            SkillTest_VideoChroma,
+            SkillTest_ModelStateInfo,
             # advanced
             SkillTest_MatchType,
             SkillTest_SwitchNode,
@@ -185,6 +190,7 @@ class SkillTestExtension(ComfyExtension):
             SkillTest_ErrorHandling,
             SkillTest_ServerComm,
             SkillTest_FolderPaths,
+            SkillTest_ExecutionContext,
             SkillTest_FullLifecycle,
         ]
 

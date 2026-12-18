@@ -9,6 +9,7 @@ Covers: comfyui-node-lifecycle
 - Error handling (OOM pattern)
 - Server communication (PromptServer.send_sync)
 - folder_paths usage (from comfyui-node-packaging)
+- Execution context / concurrent workflows (get_executing_context, send_progress_text)
 """
 
 import time
@@ -16,7 +17,9 @@ import random
 import torch
 import folder_paths
 from server import PromptServer
+import asyncio
 from comfy_api.latest import io, ComfyAPISync
+from comfy_execution.utils import get_executing_context
 
 
 # --- lifecycle: fingerprint_inputs (cache control) ---
@@ -221,6 +224,31 @@ class SkillTest_ServerComm(io.ComfyNode):
             {"message": message, "progress": 100}
         )
         return io.NodeOutput()
+
+
+# --- lifecycle: execution context across awaits (concurrent workflows, v0.49+) ---
+class SkillTest_ExecutionContext(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SkillTest_ExecutionContext",
+            display_name="[Test] Execution Context",
+            category="skill_tests/lifecycle",
+            inputs=[io.Float.Input("delay", default=0.5, min=0.0, max=10.0)],
+            outputs=[io.String.Output(display_name="info")],
+            hidden=[io.Hidden.unique_id],
+            not_idempotent=True,
+        )
+
+    @classmethod
+    async def execute(cls, delay):
+        before = get_executing_context()  # (prompt_id, node_id, list_index)
+        PromptServer.instance.send_progress_text("waiting...", cls.hidden.unique_id)
+        await asyncio.sleep(delay)  # another prompt may run here with --max-concurrent-workflows > 1
+        after = get_executing_context()
+        PromptServer.instance.send_progress_text("done", cls.hidden.unique_id)
+        info = f"prompt_id={before.prompt_id if before else None} node_id={before.node_id if before else None} same_after_await={before == after}"
+        return io.NodeOutput(info)
 
 
 # --- lifecycle: folder_paths usage (from packaging skill) ---
