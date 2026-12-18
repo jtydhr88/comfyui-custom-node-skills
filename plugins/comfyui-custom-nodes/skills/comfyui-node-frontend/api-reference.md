@@ -21,6 +21,8 @@ Symbols are also accessible via `window.comfyAPI.<module>.<export>`.
 import { api, ComfyApi } from "../../scripts/api.js";
 ```
 
+Only `api` and `ComfyApi` are exported (v1.60.1+); `UnauthorizedError` / `PromptExecutionError` can no longer be imported from here.
+
 ### ComfyApi Class (extends EventTarget)
 
 **Properties:**
@@ -36,6 +38,7 @@ import { api, ComfyApi } from "../../scripts/api.js";
 - `fileURL(route)` — file access URL
 
 **Fetch:**
+- `getRequestAuthHeaders({ method })` (v1.61+) — auth headers for your own requests; `getAuthStore()` is deprecated (warns once, `undefined` off-cloud)
 - `fetchApi(route, options?)` — authenticated `fetch` wrapper (prefixes `/api`, adds auth headers). v1.55.2+: `options.timeoutMs` (default 60000 ms until response headers arrive, then aborts with `TimeoutError`; `null` disables it)
 
 **Node definitions:**
@@ -92,16 +95,17 @@ import { api, ComfyApi } from "../../scripts/api.js";
 |---|---|
 | `status` | `exec_info` |
 | `progress` | `value`, `max`, `node` |
-| `executing` | `node`, `display_node`, `prompt_id` |
+| `executing` | node id string (`display_node` if set, else `node`) |
 | `executed` | `node`, `display_node`, `output`, `prompt_id` |
 | `execution_start` | `prompt_id`, `timestamp` |
 | `execution_success` | `prompt_id`, `timestamp` |
 | `execution_error` | `prompt_id`, `node_id`, `exception_message`, `exception_type`, `traceback` |
 | `execution_interrupted` | `prompt_id` |
+| `execution_warning` | `node`, `text`, `prompt_id` (v1.61+) |
 | `execution_cached` | `nodes`, `prompt_id` |
 | `b_preview` | binary preview blob |
 | `b_preview_with_metadata` | binary preview with JSON metadata |
-| `progress_text` | progress text messages |
+| `progress_text` | `nodeId`, `text`, `prompt_id?` (prompt id when the server sends it) |
 | `progress_state` | progress state updates |
 | `logs` | server log messages |
 | `notification` | server notifications |
@@ -169,8 +173,8 @@ import { app, ComfyApp } from "../../scripts/app.js";
 - `loadGraphData(graphData?, clean?, restore_view?, workflow?, options?)` — load workflow
 - `graphToPrompt(graph?)` — serialize graph to API prompt format
 - `queuePrompt(number, batchCount?, { queueNodeIds?, intent? })` — queue execution (v1.49+ options object; the old `queuePrompt(n, batch, queueNodeIds[])` form still works)
-- `loadApiJson(apiData, fileName)` / `isApiJson(data)` — import API-format prompts
-- `refreshComboInNodes()` / `reloadNodeDefs()` — refresh combo options / re-fetch node definitions
+- `loadApiJson(apiData, fileName?, options?)` / `isApiJson(data)` — import API-format prompts (like `handleFile`, may resolve `false` when a load was skipped)
+- `refreshComboInNodes()` / `reloadNodeDefs(defs?)` — refresh combo options / re-fetch node definitions; both resolve to a boolean (v1.61+)
 - `refreshMissingModels({ silent?, reloadDefs? })` — re-run missing-model detection
 - `clean()` — reset state
 - `getNodeDefs()` — fetch node definitions
@@ -209,7 +213,7 @@ import { ComfyWidgets, addValueControlWidgets } from "../../scripts/widgets.js";
 
 Built-in widget constructors keyed by type string:
 
-`INT`, `FLOAT`, `BOOLEAN`, `STRING`, `MARKDOWN`, `COMBO`, `IMAGEUPLOAD`, `COLOR`, `IMAGECOMPARE`, `BOUNDING_BOX`, `CHART`, `GALLERIA`, `PAINTER`, `COMPOSITOR`, `TEXTAREA`, `CURVE`, `RANGE`, `VIDEO_EDIT`, `RESOLUTION_PREVIEW`, `BOUNDING_BOXES`, `LIGHT_INFO_PREVIEW`, `COLORS`, `COMFY_DYNAMICCOMBO_V3`, `COMFY_DYNAMICGROUP_V3` (v1.57+) (plus widgets registered by extensions via `getCustomWidgets`). `isValidWidgetType(key)` checks this registry.
+`INT`, `FLOAT`, `BOOLEAN`, `STRING`, `MARKDOWN`, `COMBO`, `IMAGEUPLOAD`, `COLOR`, `IMAGECOMPARE`, `BOUNDING_BOX`, `CHART`, `GALLERIA`, `PAINTER`, `COMPOSITOR`, `TEXTAREA`, `CURVE`, `RANGE`, `VIDEO_EDIT`, `VIDEO_CONCAT` (v1.61+), `RESOLUTION_PREVIEW`, `BOUNDING_BOXES`, `LIGHT_INFO_PREVIEW`, `COLORS`, `COMFY_DYNAMICCOMBO_V3`, `COMFY_DYNAMICGROUP_V3` (v1.57+) (plus widgets registered by extensions via `getCustomWidgets`). `isValidWidgetType(key)` checks this registry.
 
 `GALLERIA` values are arrays of image URL strings; PrimeVue image objects (`itemImageSrc`) and Galleria options are no longer supported.
 
@@ -384,7 +388,6 @@ Low-level metadata extraction for various file formats:
 | `metadata/isobmff` | `getFromIsobmffFile` |
 | `metadata/json` | `getDataFromJSON` |
 | `metadata/parser` | `getWorkflowDataFromFile` |
-| `metadata/ply` | `parseASCIIPLY`, `isPLYAsciiFormat` |
 | `metadata/gltf` | `getGltfBinaryMetadata` |
 | `metadata/ogg` | `getOggMetadata` |
 | `metadata/mp3` | `getMp3Metadata` |

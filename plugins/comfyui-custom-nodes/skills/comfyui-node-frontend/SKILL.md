@@ -147,13 +147,16 @@ beforeRegisterVueAppNodeDefs(defs, app) {
 ### beforeConfigureGraph / afterConfigureGraph
 
 ```javascript
-async beforeConfigureGraph(graphData, missingNodeTypes, app) {
-    // Before graph data is applied
+async beforeConfigureGraph(graphData, missingNodeTypes, app, context) {
+    // Before graph data is applied. context = { graph, workflow } (v1.61+)
+    const graph = context?.graph ?? app.graph;  // may not be app.rootGraph
 },
-async afterConfigureGraph(missingNodeTypes, app) {
+async afterConfigureGraph(missingNodeTypes, app, context) {
     // After graph is fully configured
 },
 ```
+
+**Each workflow tab has its own `LGraph` (v1.61+).** `app.graph` / `app.rootGraph` (and `window.graph`) point to a different object after a tab switch. Switching to an already-loaded tab runs only `beforeLoadGraph` → `afterLoadGraph`; the configure hooks (`beforeConfigureGraph`, `nodeCreated`, `loadedGraphNode`, `afterConfigureGraph`) do not run. Don't cache `app.graph` or patch it once in `setup`: patch each graph in `beforeConfigureGraph` via `context.graph`, and refresh per-graph DOM/Vue state in `afterLoadGraph`. Patching `app.graph` during `init`/`setup` is carried over by a temporary, deprecated compatibility bridge that warns once per extension.
 
 ### beforeLoadGraph / afterLoadGraph (v1.53.5+) / onGraphLoadError (v1.54.2+)
 
@@ -165,7 +168,9 @@ afterLoadGraph(app) { /* graph fully loaded */ },
 onGraphLoadError(error, app) { /* undo whatever beforeLoadGraph started */ },
 ```
 
-Upcoming (unreleased): graph loads are queued, and calling `app.loadGraphData()` / `loadApiJson()` / `handleFile()` from inside any graph-load hook rejects ("cannot start a nested graph load"). Defer it (`setTimeout`) if you must load another graph.
+Graph loads and tab switches share a serial queue. Inside a graph-load hook, the `app` passed to the hook turns `loadGraphData()` / `loadApiJson()` into a no-op that resolves `false`, and `handleFile()` resolves `false` for workflow files; awaiting a load through the global `app` from a hook deadlocks the queue. Defer it (`setTimeout`) if you must load another graph.
+
+On page load the order is `init` → `addCustomNodeDefs` → `getCustomWidgets` → `beforeRegisterNodeDef` (per node) → `registerCustomNodes` → `setup` → `beforeLoadGraph` → `beforeConfigureGraph` → `nodeCreated` / `loadedGraphNode` → `afterConfigureGraph` → `afterLoadGraph`, so `setup` runs before the initial graph's nodes are created.
 
 ### getSelectionToolboxCommands — Add commands to selection toolbox
 
@@ -322,7 +327,7 @@ settings: [
 ],
 ```
 
-`onChange(newValue, oldValue)` may be async.
+`onChange(newValue, oldValue)` may be async. Since v1.61, extension setting callbacks are deferred until the graph and canvas exist; changes made before that coalesce into one call with `oldValue` `undefined`, so expect one call at startup.
 
 **Setting types**: `boolean`, `number`, `slider`, `knob`, `combo`, `radio`, `text`, `image`, `color`, `url`, `hidden`, `backgroundImage`
 
@@ -347,7 +352,7 @@ async setup(app) {
 },
 ```
 
-`type: "vue"` tabs (`component: MyVueComponent`) must bundle their own Vue UI libraries — the host no longer provides PrimeVue (upcoming; see Breaking Changes).
+`type: "vue"` tabs (`component: MyVueComponent`) must bundle their own Vue UI libraries — the host no longer provides PrimeVue (see Breaking Changes).
 
 ### Bottom Panel Tabs
 
@@ -593,11 +598,18 @@ node.onDragOver = function(event) { /* file drag over */ };
 node.onDragDrop = function(event) { /* file dropped */ };
 ```
 
-## Recent Breaking Changes (frontend 1.4x – 1.58, plus upcoming)
+## Recent Breaking Changes (frontend 1.4x – 1.62)
 
-Changes extension authors should be aware of. Upstream migration notes with details: https://github.com/Comfy-Org/ComfyUI_frontend/tree/main/docs/extensions (`widgets-migration.md`, `connection-callbacks-migration.md`, `serialization-callbacks-migration.md`, `node-geometry-migration.md`, `link-registration-migration.md`, `primevue-removal-migration.md`, `tooltip-migration.md`).
+Changes extension authors should be aware of. Upstream notes: https://github.com/Comfy-Org/ComfyUI_frontend/tree/main/docs/extensions (`core.md` for hook order, `node-menu-compatibility.md` for context menus) and https://docs.comfy.org/custom-nodes/js/node-id-migration. The older per-topic migration notes were removed upstream.
 
-- **PrimeVue removed (upcoming, after v1.58)** — no `$primevue`, no PrimeVue theme, no global `--p-*` CSS variables. Use design tokens instead: `--primary-background`, `--base-foreground`, `--muted-foreground`, `--base-background`, `--secondary-background`, `--border-default`. To keep using PrimeVue components, mount your own Vue app with PrimeVue installed. `pi pi-*` icon classes still work.
+- **Per-workflow `LGraph` (v1.61+)** — see beforeConfigureGraph / afterConfigureGraph above.
+- **Context menus render in Vue (v1.62.2+)** — the static `LGraphCanvas.onMenuNodeClone` / `onMenuNodeCollapse` / `onMenuNodeMode` / `onMenuNodeShapes` / `onMenuResizeNode` / `onMenuToggleAdvanced` / `onNodeAlign` / `onShowMenuNodeProperties` / `showMenuNodeOptionalOutputs` / `createDistributeMenu` / `onMenuNodeOutputs` callbacks and `LGraphNode.onMenuNodeOutputs` are removed. `getCanvasMenuItems`, `getNodeMenuItems` and `getExtraMenuOptions` still work; code that decorates `LiteGraph.ContextMenu` DOM no longer sees these menus.
+- **`LGraph` run loop removed (v1.61.2+)** — `start()`, `stop()`, `runStep()`, `status`, `STATUS_RUNNING`/`STATUS_STOPPED`, `globaltime`, `runningtime`, `fixedtime`, `elapsed_time`, `execution_time`, `getTime()`, `getFixedTime()`, `getElapsedTime()`.
+- **`scripts/api.js` exports only `api` and `ComfyApi` (v1.60.1+)** — `UnauthorizedError` / `PromptExecutionError` named imports now fail to load. `widget.createCopyForNode` and `scripts/metadata/ply.js` are removed.
+- **Float rounding (v1.61+)** — `Comfy.DisableFloatRounding` defaults to `true` (deprecated setting): float widgets no longer round to `step` implicitly; a declared `round` still applies.
+- **Minor deprecations (v1.61+)** — assigning `LGraphCanvas.active_canvas` warns and is ignored; `deselectAll(keepSelected)` (pass an options object), `LGraphGroup.isInResize`, `LGraphNode.setSizeForImage`. `LLink` fields (`id`, `type`, `origin_*`, `target_*`) are accessors.
+
+- **PrimeVue removed (v1.58+)** — no `$primevue`, no PrimeVue theme, no global `--p-*` CSS variables. Use design tokens instead: `--primary-background`, `--base-foreground`, `--muted-foreground`, `--base-background`, `--secondary-background`, `--border-default`. To keep using PrimeVue components, mount your own Vue app with PrimeVue installed. `pi pi-*` icon classes still work.
 - **PrimeVue tooltip gone (v1.58+)** — no `v-tooltip` / `.p-tooltip`. An open tooltip is `[data-slot="tooltip-content"]` on `document.body`.
 - **Toast API replaced (v1.58+)** — see Toast Notifications. `add()` / `addAlert()` are deprecated; `remove()` / `removeAll()` are removed.
 - **Widget values are store-backed (v1.53+)** — see Widget Rules (unique names, `removeWidget`, `node.widgets ??= []`).
@@ -605,7 +617,7 @@ Changes extension authors should be aware of. Upstream migration notes with deta
 - **`onConfigure(data)` receives a shallow copy (v1.55.2+)** — changing top-level keys of `data` has no effect. Persist custom state in `node.properties` / `graph.extra`.
 - **Core node fields are accessors (v1.53+)** — `id`, `type`, `title`, `mode`, `flags`, `color`, `bgcolor`, `shape` no longer appear in `Object.keys(node)` / `{...node}`; use `node.serialize()`. Changing `node.type` after construction warns.
 - **`node.size` is the requested size** — `getBounding()` / `boundingRect` give the rendered footprint (can be larger). `canvas.repositionNodesVueMode()` → `canvas.applyNodePositions()` (old name kept as deprecated alias).
-- **`canvas.selected_nodes` deprecated (upcoming)** — warns and returns a snapshot. Read `canvas.selectedItems` (a snapshot Set; re-read it after `add`/`delete`) and change the selection with `canvas.selectItems(items, addToCurrent?)`.
+- **`canvas.selected_nodes` deprecated (v1.58+)** — warns and returns a snapshot. Read `canvas.selectedItems` (a snapshot Set; re-read it after `add`/`delete`) and change the selection with `canvas.selectItems(items, addToCurrent?)`.
 - **Minor deprecations** — `node.badgePosition` (badges always render top-right; assignment is ignored), `node.widgets_up` (use `widgets_start_y`), `options.canvasOnly` (use `options.surfaces`).
 - **Group nodes removed** — group nodes can no longer be created; workflows containing them auto-convert to **subgraphs** on load. `GroupNodeHandler` / `GroupNodeConfig` remain re-exported for backward compatibility only. Use subgraphs for new work.
 - **`LiteGraph.use_uuids` removed** — node IDs are always numeric. Don't read or set this flag (UUIDs are still used internally for subgraph/slot IDs).

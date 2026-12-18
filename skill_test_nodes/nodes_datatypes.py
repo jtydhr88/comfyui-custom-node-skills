@@ -10,12 +10,15 @@ Covers: comfyui-node-datatypes
 - Type conversion patterns (IMAGE <-> MASK, resize)
 - Tensor safety (is not None)
 - Histogram type
+- VIDEO chroma subsampling (VideoFromComponents, get_chroma_subsampling)
+- MODEL_STATE type (io.ModelState)
 """
 
 import torch
 import torch.nn.functional as F
 from typing import Any
-from comfy_api.latest import io
+from fractions import Fraction
+from comfy_api.latest import io, InputImpl, Types
 from comfy_api.latest._io import comfytype, ComfyTypeIO
 
 
@@ -319,3 +322,50 @@ class SkillTest_TensorSafety(io.ComfyNode):
             image = torch.clamp(image, 0.0, 1.0)
 
         return io.NodeOutput(image)
+
+
+# --- datatypes: VIDEO chroma subsampling (v0.49+) ---
+class SkillTest_VideoChroma(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SkillTest_VideoChroma",
+            display_name="[Test] Video Chroma Subsampling",
+            category="skill_tests/datatypes",
+            inputs=[
+                io.Image.Input("images"),
+                io.Float.Input("fps", default=24.0, min=1.0, max=120.0),
+                io.Combo.Input("chroma_subsampling", options=["auto", "444", "422", "420"], default="auto"),
+                io.Int.Input("bit_depth", default=8, min=8, max=16, step=2),
+            ],
+            outputs=[io.Video.Output(), io.String.Output(display_name="info")],
+        )
+
+    @classmethod
+    def execute(cls, images, fps, chroma_subsampling, bit_depth):
+        video = InputImpl.VideoFromComponents(
+            Types.VideoComponents(images=images, audio=None, frame_rate=Fraction(fps).limit_denominator(1000)),
+            bit_depth=bit_depth,
+            chroma_subsampling=None if chroma_subsampling == "auto" else chroma_subsampling,
+        )
+        info = (f"chroma={video.get_chroma_subsampling()} bit_depth={video.get_bit_depth()} "
+                f"codecs={[c.value for c in Types.VideoCodec]} containers={[c.value for c in Types.VideoContainer]}")
+        return io.NodeOutput(video, info)
+
+
+# --- datatypes: MODEL_STATE (v0.49+) ---
+class SkillTest_ModelStateInfo(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SkillTest_ModelStateInfo",
+            display_name="[Test] Model State Info",
+            category="skill_tests/datatypes",
+            inputs=[io.ModelState.Input("model_state", optional=True)],
+            outputs=[io.ModelState.Output(display_name="model_state"), io.String.Output(display_name="info")],
+        )
+
+    @classmethod
+    def execute(cls, model_state=None):
+        info = "no model_state connected" if model_state is None else f"model_state: {type(model_state).__name__}"
+        return io.NodeOutput(model_state, info)

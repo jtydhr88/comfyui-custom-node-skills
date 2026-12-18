@@ -23,6 +23,15 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
+// Toast: v1.58+ has toast.success/info/warning/error(title, { description, duration });
+// add() is deprecated but is the only API on older frontends.
+function showToast(severity, title, description, duration) {
+    const toast = app.extensionManager.toast;
+    const method = { success: "success", info: "info", warn: "warning", error: "error" }[severity];
+    if (typeof toast[method] === "function") toast[method](title, { description, duration });
+    else toast.add({ severity, summary: title, detail: description, life: duration });
+}
+
 app.registerExtension({
     name: "skill_test.frontend_extension",
 
@@ -135,12 +144,7 @@ app.registerExtension({
 
                 // --- Toast Notifications ---
                 container.querySelector("#skill-test-toast-btn")?.addEventListener("click", () => {
-                    app.extensionManager.toast.add({
-                        severity: "info",
-                        summary: "Skill Test Toast",
-                        detail: "This is a test toast notification",
-                        life: 3000,
-                    });
+                    showToast("info", "Skill Test Toast", "This is a test toast notification", 3000);
                 });
 
                 // --- Dialogs ---
@@ -176,11 +180,19 @@ app.registerExtension({
     },
 
     // beforeConfigureGraph / afterConfigureGraph
-    async beforeConfigureGraph(graphData, missingNodeTypes, app) {
-        // console.log("[SkillTest] beforeConfigureGraph");
+    // v1.61+: a 4th `context` arg ({ graph, workflow }); each workflow tab has its own LGraph
+    async beforeConfigureGraph(graphData, missingNodeTypes, app, context) {
+        const graph = context?.graph ?? app.graph;
+        // console.log("[SkillTest] beforeConfigureGraph", graph === app.rootGraph);
     },
-    async afterConfigureGraph(missingNodeTypes, app) {
+    async afterConfigureGraph(missingNodeTypes, app, context) {
         // console.log("[SkillTest] afterConfigureGraph");
+    },
+
+    // afterLoadGraph runs on first load AND on every workflow tab switch
+    // (tab switches skip the configure hooks above)
+    afterLoadGraph(app) {
+        // console.log("[SkillTest] afterLoadGraph: visible graph", app.graph?.id);
     },
 
     // getSelectionToolboxCommands: Add commands to selection toolbox
@@ -216,12 +228,7 @@ app.registerExtension({
             label: "Show Toast (SkillTest)",
             icon: "pi pi-bell",
             function: () => {
-                app.extensionManager.toast.add({
-                    severity: "success",
-                    summary: "Command Toast",
-                    detail: "Triggered via command",
-                    life: 2000,
-                });
+                showToast("success", "Command Toast", "Triggered via command", 2000);
             },
         },
         {
@@ -331,12 +338,7 @@ app.registerExtension({
             label: "SkillTest",
             tooltip: "Run skill test action",
             onClick: () => {
-                app.extensionManager.toast.add({
-                    severity: "warn",
-                    summary: "Action Bar",
-                    detail: "Skill test action button clicked",
-                    life: 2000,
-                });
+                showToast("warn", "Action Bar", "Skill test action button clicked", 2000);
             },
         },
     ],

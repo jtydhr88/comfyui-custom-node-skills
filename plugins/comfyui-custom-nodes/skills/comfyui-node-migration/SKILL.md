@@ -193,6 +193,7 @@ async def comfy_entrypoint() -> MyExtension:
 | `("CURVE",)` | `io.Curve.Input("id")` |
 | `("LATENT_UPSCALE_MODEL",)` | `io.LatentUpscaleModel.Input("id")` |
 | `("MODEL_PATCH",)` | `io.ModelPatch.Input("id")` |
+| `("MODEL_STATE",)` | `io.ModelState.Input("id")` |
 | `("HOOK_KEYFRAMES",)` | `io.HookKeyframes.Input("id")` |
 | `("AUDIO_ENCODER",)` | `io.AudioEncoder.Input("id")` |
 | `("AUDIO_ENCODER_OUTPUT",)` | `io.AudioEncoderOutput.Input("id")` |

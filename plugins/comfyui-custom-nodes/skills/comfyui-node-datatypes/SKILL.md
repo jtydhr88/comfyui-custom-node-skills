@@ -51,6 +51,7 @@ ComfyUI uses specific data types for node inputs and outputs. Understanding tens
 | HOOKS | `io.Hooks` | `HookGroup` |
 | HOOK_KEYFRAMES | `io.HookKeyframes` | `HookKeyframeGroup` |
 | MODEL_PATCH | `io.ModelPatch` | Any |
+| MODEL_STATE | `io.ModelState` | `comfy.model_state.ModelState` — a model's writable values backed by a `.safetensors` file in `models/model_states/` (e.g. an LLM's KV cache for core Chat nodes; v0.49+) |
 | AUDIO_ENCODER | `io.AudioEncoder` | Any |
 | AUDIO_ENCODER_OUTPUT | `io.AudioEncoderOutput` | Any |
 | PHOTOMAKER | `io.Photomaker` | Any |
@@ -266,7 +267,8 @@ class VideoInput(ABC):
                 bit_depth=None,     # None keeps native depth
                 crf=None,           # H.264/AV1 CRF; None -> 18 (H.264) / 24 (AV1)
                 color_space=None,   # "sRGB" | "HDR" (BT.2020 HLG) | "HDR PQ"
-                preset=None)        # H.264 encoder preset, e.g. "ultrafast"
+                preset=None,        # H.264 encoder preset, e.g. "ultrafast"
+                chroma_subsampling=None)  # "444" | "422" | "420" (v0.49+); explicit value forces re-encode
     def as_trimmed(self, start_time=None, duration=None, strict_duration=False) -> VideoInput | None
     def as_cropped(self, x=0, y=0, width=0, height=0) -> VideoInput  # clamped, even-aligned; empty/full rect = self
     def get_stream_source(self) -> str | BytesIO
@@ -277,13 +279,14 @@ class VideoInput(ABC):
     def get_container_format(self) -> str
     def get_bit_depth(self) -> int                   # max component bits of the stream, e.g. 8/10/12 (default 8)
     def get_color_space(self) -> str                 # "sRGB" | "HDR" | "HDR PQ" | "auto" (unknown)
+    def get_chroma_subsampling(self) -> str | None   # "444"/"422"/"420", None = codec default (v0.49+)
 ```
 
-High bit depth and HDR (v0.34+) are supported end-to-end: loaders report `get_bit_depth()` / `get_color_space()`, save nodes preserve them. Codecs: `Types.VideoCodec.AUTO/H264/AV1`; containers: `Types.VideoContainer.AUTO/MP4/MKV/WEBM`.
+High bit depth and HDR (v0.34+) are supported end-to-end: loaders report `get_bit_depth()` / `get_color_space()`, save nodes preserve them. Codecs: `Types.VideoCodec.AUTO/H264/AV1/PRORES`; containers: `Types.VideoContainer.AUTO/MP4/MKV/WEBM/MOV` (`PRORES` and `MOV` are v0.49+; ProRes requires a MOV or MKV container and defaults to 4:4:4, H.264/AV1 default to 4:2:0). Unsupported bit depths or subsampling fall back to the closest supported mode with a warning.
 
 Concrete implementations (via `from comfy_api.latest import InputImpl`):
 - `VideoFromFile(file, *, start_time=0, duration=0, crop=None)` — path or BytesIO; `crop=(x, y, w, h)`
-- `VideoFromComponents(components, bit_depth=8, color_space="sRGB")` — from tensors
+- `VideoFromComponents(components, bit_depth=8, color_space="sRGB", chroma_subsampling=None)` — from tensors
 - `VideoFromList(videos, complete_audio=None, codec=AUTO)` — concatenation (v0.36+)
 
 ## 3D Types
