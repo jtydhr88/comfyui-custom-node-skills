@@ -64,7 +64,7 @@ Only `api` and `ComfyApi` are exported (v1.60.1+); `UnauthorizedError` / `Prompt
 - `getSettings()` / `getSetting(id)` / `storeSettings(settings)` / `storeSetting(id, value)`
 
 **User data (arbitrary file storage on server):**
-- `getUserData(file)` / `storeUserData(file, data)` / `deleteUserData(file)`
+- `getUserData(file)` / `storeUserData(file, data, options?)` / `deleteUserData(file)` — a non-200 `storeUserData` rejects with an `Error` carrying `.status` (v1.63+; 409 with `overwrite: false` is a "file exists" error) unless `throwOnError: false`
 - `moveUserData(source, dest)` / `listUserDataFullInfo(dir)`
 
 **System:**
@@ -103,8 +103,8 @@ Only `api` and `ComfyApi` are exported (v1.60.1+); `UnauthorizedError` / `Prompt
 | `execution_interrupted` | `prompt_id` |
 | `execution_warning` | `node`, `text`, `prompt_id` (v1.61+) |
 | `execution_cached` | `nodes`, `prompt_id` |
-| `b_preview` | binary preview blob |
-| `b_preview_with_metadata` | binary preview with JSON metadata |
+| `b_preview` | binary preview blob — **deprecated v1.63** (listener warns once) |
+| `b_preview_with_metadata` | `blob`, `nodeId`, `displayNodeId`, `realNodeId`, `parentNodeId`, `jobId`, `workflowId?` |
 | `progress_text` | `nodeId`, `text`, `prompt_id?` (prompt id when the server sends it) |
 | `progress_state` | progress state updates |
 | `logs` | server log messages |
@@ -170,7 +170,7 @@ import { app, ComfyApp } from "../../scripts/app.js";
 - `registerNodes()` / `registerNodeDef(nodeId, nodeDef)` / `registerNodesFromDefs(defs)`
 
 **Graph operations:**
-- `loadGraphData(graphData?, clean?, restore_view?, workflow?, options?)` — load workflow
+- `loadGraphData(graphData?, clean?, restore_view?, workflow?, options?)` — load workflow; resolves `false` (and runs `onGraphLoadError`) when called before the root graph exists (v1.63+)
 - `graphToPrompt(graph?)` — serialize graph to API prompt format
 - `queuePrompt(number, batchCount?, { queueNodeIds?, intent? })` — queue execution (v1.49+ options object; the old `queuePrompt(n, batch, queueNodeIds[])` form still works)
 - `loadApiJson(apiData, fileName?, options?)` / `isApiJson(data)` — import API-format prompts (like `handleFile`, may resolve `false` when a load was skipped)

@@ -168,7 +168,7 @@ afterLoadGraph(app) { /* graph fully loaded */ },
 onGraphLoadError(error, app) { /* undo whatever beforeLoadGraph started */ },
 ```
 
-Graph loads and tab switches share a serial queue. Inside a graph-load hook, the `app` passed to the hook turns `loadGraphData()` / `loadApiJson()` into a no-op that resolves `false`, and `handleFile()` resolves `false` for workflow files; awaiting a load through the global `app` from a hook deadlocks the queue. Defer it (`setTimeout`) if you must load another graph.
+Graph loads and tab switches share a serial queue. Inside a graph-load hook, the `app` passed to the hook turns `loadGraphData()` / `loadApiJson()` into a no-op that resolves `false`, and `handleFile()` resolves `false` for workflow files; awaiting a load through the global `app` from a hook deadlocks the queue. Defer it (`setTimeout`) if you must load another graph. A load requested before the app has created its root graph (e.g. from `init`) runs `onGraphLoadError` and resolves `false` instead of throwing (v1.63+); load from `setup` or later.
 
 On page load the order is `init` → `addCustomNodeDefs` → `getCustomWidgets` → `beforeRegisterNodeDef` (per node) → `registerCustomNodes` → `setup` → `beforeLoadGraph` → `beforeConfigureGraph` → `nodeCreated` / `loadedGraphNode` → `afterConfigureGraph` → `afterLoadGraph`, so `setup` runs before the initial graph's nodes are created.
 
@@ -441,6 +441,12 @@ app.api.addEventListener("execution_error", ({ detail }) => {});
 app.api.addEventListener("status", ({ detail }) => {
     const { exec_info } = detail;
 });
+
+// Live sampler previews — use b_preview_with_metadata; listening to the
+// legacy "b_preview" event warns once (deprecated v1.63+)
+app.api.addEventListener("b_preview_with_metadata", ({ detail }) => {
+    const { blob, nodeId, displayNodeId, jobId } = detail;
+});
 ```
 
 ## Server-to-Client Communication
@@ -466,6 +472,20 @@ app.api.addEventListener("my_extension.update", ({ detail }) => {
 
 ### Calling Your Own Routes
 
+Register routes on the server's route table (Python, at import time):
+
+```python
+from aiohttp import web
+from server import PromptServer
+
+@PromptServer.instance.routes.post("/my_extension/process")
+async def process(request):
+    payload = await request.json()
+    return web.json_response({"ok": True})
+```
+
+Every route is served both at `/my_extension/process` and `/api/my_extension/process`. Since ComfyUI v0.50 the unprefixed path logs a one-time `[DEPRECATION WARNING] ... called without the /api prefix` and is slated for removal, so always call the `/api` form (the index page and `/ws` stay unprefixed).
+
 ```javascript
 // fetchApi prefixes /api and adds auth headers
 const res = await app.api.fetchApi("/my_extension/process", {
@@ -475,7 +495,7 @@ const res = await app.api.fetchApi("/my_extension/process", {
 });
 ```
 
-Pass `timeoutMs: null` (or a larger number) for slow synchronous routes; your own `signal` is still honored.
+Pass `timeoutMs: null` (or a larger number) for slow synchronous routes; your own `signal` is still honored. With plain `fetch`, write the `/api/...` path yourself.
 
 ## Toast Notifications
 
@@ -548,6 +568,8 @@ const nodeErrors = app.extensionManager.lastNodeErrors;
 const execError = app.extensionManager.lastExecutionError;
 ```
 
+Since v1.63 both are scoped to the workflow shown on the canvas: they return that workflow's errors (or `null`), not whatever ran last in another tab, and change when the user switches tabs.
+
 ### Markdown Rendering
 
 ```javascript
@@ -582,6 +604,8 @@ app.registerExtension({
 });
 ```
 
+A node can replace the slot right-click menu with `node.getSlotMenuOptions(slot)`; return `null` / `undefined` to open no menu at all (e.g. after showing your own). Before v1.63 an empty return crashed the canvas.
+
 ## Node Instance Properties (LGraphNode Augmentations)
 
 ```javascript
@@ -598,10 +622,13 @@ node.onDragOver = function(event) { /* file drag over */ };
 node.onDragDrop = function(event) { /* file dropped */ };
 ```
 
-## Recent Breaking Changes (frontend 1.4x – 1.62)
+## Recent Breaking Changes (frontend 1.4x – 1.63)
 
 Changes extension authors should be aware of. Upstream notes: https://github.com/Comfy-Org/ComfyUI_frontend/tree/main/docs/extensions (`core.md` for hook order, `node-menu-compatibility.md` for context menus) and https://docs.comfy.org/custom-nodes/js/node-id-migration. The older per-topic migration notes were removed upstream.
 
+- **`node.mode` must be a number (v1.63+)** — non-numeric writes (strings, objects) are ignored and reported once. Use `LGraphEventMode` values: `0` always, `2` never (muted), `4` bypass. Saved workflows with a digit-string mode (`"4"`) are coerced to the number on load.
+- **`b_preview` api event deprecated (v1.63+)** — adding a listener warns once; it still fires. Listen to `b_preview_with_metadata` (`detail.blob` plus `nodeId`, `displayNodeId`, `jobId`, ...); if you listen to both, deduplicate by Blob identity.
+- **Execution errors are per workflow (v1.63+)** — see Execution Errors above.
 - **Per-workflow `LGraph` (v1.61+)** — see beforeConfigureGraph / afterConfigureGraph above.
 - **Context menus render in Vue (v1.62.2+)** — the static `LGraphCanvas.onMenuNodeClone` / `onMenuNodeCollapse` / `onMenuNodeMode` / `onMenuNodeShapes` / `onMenuResizeNode` / `onMenuToggleAdvanced` / `onNodeAlign` / `onShowMenuNodeProperties` / `showMenuNodeOptionalOutputs` / `createDistributeMenu` / `onMenuNodeOutputs` callbacks and `LGraphNode.onMenuNodeOutputs` are removed. `getCanvasMenuItems`, `getNodeMenuItems` and `getExtraMenuOptions` still work; code that decorates `LiteGraph.ContextMenu` DOM no longer sees these menus.
 - **`LGraph` run loop removed (v1.61.2+)** — `start()`, `stop()`, `runStep()`, `status`, `STATUS_RUNNING`/`STATUS_STOPPED`, `globaltime`, `runningtime`, `fixedtime`, `elapsed_time`, `execution_time`, `getTime()`, `getFixedTime()`, `getElapsedTime()`.
