@@ -12,7 +12,9 @@
  * - Top bar badges
  * - Action bar buttons
  * - API events
- * - Server-to-client communication
+ * - Server-to-client communication, calling a custom route via fetchApi (/api prefix)
+ * - b_preview_with_metadata (b_preview is deprecated, v1.63+)
+ * - getSlotMenuOptions returning null (no slot menu, v1.63+)
  * - Toast notifications
  * - Dialogs
  * - Context menu items
@@ -76,6 +78,13 @@ app.registerExtension({
                     setValue(v) {},
                 });
             };
+
+            // Replace the slot right-click menu: return null/undefined to open
+            // no menu (v1.63+; earlier versions crashed on an empty return)
+            nodeType.prototype.getSlotMenuOptions = function (slot) {
+                showToast("info", "Slot menu", `Custom slot menu for ${slot?.input?.name ?? slot?.output?.name ?? "slot"}`, 2000);
+                return null;
+            };
         }
     },
 
@@ -121,10 +130,25 @@ app.registerExtension({
             // console.log("[SkillTest] Status:", detail);
         });
 
+        // Live previews: b_preview_with_metadata carries node/job ids;
+        // adding a "b_preview" listener warns once (deprecated v1.63+)
+        api.addEventListener("b_preview_with_metadata", ({ detail }) => {
+            // console.log("[SkillTest] Preview for node", detail.displayNodeId, "job", detail.jobId, detail.blob);
+        });
+
         // --- Server-to-Client Communication ---
         api.addEventListener("skill_test.status", ({ detail }) => {
             console.log("[SkillTest] Server message received:", detail);
         });
+
+        // --- Calling Your Own Routes --- fetchApi adds the /api prefix
+        // (unprefixed routes are deprecated since ComfyUI v0.50)
+        try {
+            const res = await api.fetchApi("/skill_test/ping");
+            console.log("[SkillTest] /api/skill_test/ping:", await res.json());
+        } catch (e) {
+            console.warn("[SkillTest] ping route failed:", e);
+        }
 
         // --- Sidebar Tabs ---
         app.extensionManager.registerSidebarTab({

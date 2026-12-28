@@ -8,6 +8,7 @@ Covers: comfyui-node-lifecycle
 - List processing (is_input_list, is_output_list)
 - Error handling (OOM pattern)
 - Server communication (PromptServer.send_sync)
+- Custom server route (PromptServer.instance.routes, /api prefix)
 - folder_paths usage (from comfyui-node-packaging)
 - Execution context / concurrent workflows (get_executing_context, send_progress_text)
 """
@@ -16,6 +17,7 @@ import time
 import random
 import torch
 import folder_paths
+from aiohttp import web
 from server import PromptServer
 import asyncio
 from comfy_api.latest import io, ComfyAPISync
@@ -224,6 +226,14 @@ class SkillTest_ServerComm(io.ComfyNode):
             {"message": message, "progress": 100}
         )
         return io.NodeOutput()
+
+
+# --- frontend: custom server route, called from JS as /api/skill_test/ping ---
+# Served at both /skill_test/ping and /api/skill_test/ping; since ComfyUI v0.50
+# the unprefixed path logs a one-time deprecation warning.
+@PromptServer.instance.routes.get("/skill_test/ping")
+async def skill_test_ping(request):
+    return web.json_response({"ok": True, "pack": "skill_test_nodes"})
 
 
 # --- lifecycle: execution context across awaits (concurrent workflows, v0.49+) ---
